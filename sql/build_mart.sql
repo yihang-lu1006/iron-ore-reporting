@@ -39,7 +39,16 @@
 --     [2.7]  STG_FACT_PORT_INVENTORY 港口库存（周快照）  4,872 行
 --     [2.8]  拒绝表（预留）
 --     [2.9]  STAGING 层验收（三层，一个 UNION ALL）
---   [3]    MART —— 星型模型（待写）
+--   [3]    MART —— 星型模型（供 Power BI 消费）
+--     [3.0]  ⭐ 设计决定：MART 是契约 · 视图 vs 表 · 创建顺序有依赖
+--     [3.1]  DIM_DATE                日期维度【表】      730 行
+--     [3.2]  DIM_CUSTOMER            客户 + 未知成员 -1   14 行
+--     [3.3]  DIM_PORT                港口维度              8 行
+--     [3.4]  DIM_PRODUCT             矿种维度              7 行
+--     [3.5]  FACT_SALES              成交 + CUSTOMER_KEY  1,843 行
+--     [3.6]  FACT_INDEX_PRICE        指数价格（日）      434 行
+--     [3.7]  FACT_PORT_INVENTORY     港口库存（周快照）  4,872 行
+--     [3.9]  MART 层验收（待写：外键完整性 ＋ ⭐ 发票计算链对账）
 -- ============================================================================
 
 
@@ -564,8 +573,245 @@ ORDER BY TBL, CHK;
 
 
 -- ############################################################################
--- [3] MART —— 星型模型（待写）
+-- [3] MART —— 星型模型，供 Power BI / 业务直接消费
 -- ############################################################################
--- 计划：fact_sales + 4 张维度表 + dim_date，未知成员 -1，供 Power BI 换源。
--- ⚠️ 换源后 Power BI 里列名会是大写（AMOUNT_RMB），需在 Power Query 里统一改回
---    小写，否则现有 37 个度量值会集体报错（它们全引用小写列名）。见 [1.0](c)。
+
+-- [3.0] ⭐ 设计决定
+--
+--   (a) MART 是【面向消费者的契约】
+--       Power BI / 同事的查询 / Excel 连接  →  只认 MART
+--       STAGING                             →  内部层，随时可以重构、改名、拆分
+--       这就是分层的全部意义：给下游一个稳定接口，给自己保留改动的自由。
+--       若 Power BI 直连 STAGING，STAGING 就不再是内部层了 —— 一改就有人报表坏掉。
+--       推论：本层所有对象【列名全部写出来，不用 SELECT *】。
+--             SELECT * 意味着上游加一列就自动透传到 Power BI，没有任何人做过决定。
+--             "契约"的意思是：改动必须有人签字。
+--
+--   (b) STAGING 按【源】组织，MART 按【用】组织
+--       STAGING：源文件有几张表这里就有几张，不合并不拆分。
+--       MART：  按业务问题组织，该合的合、该拆的拆、该加的加。
+--       本项目数据干净，所以 4 张对象相对 STAGING 完全没有变化（见 (c)）。
+--
+--   (c) ⭐ 视图 vs 表 —— 默认用视图，用表必须有具体理由
+--       视图不存数据、只存一条查询定义，所以【不可能和上游不同步】；
+--       表要重跑才更新，"记得重跑 MART" 是一条纪律，而纪律会被跳过。
+--       （能用结构保证的，就不要靠纪律保证。）
+--
+--       用表的三类理由：① 算得真慢 ② 要冻结快照 ③ 不希望它随上游自动变
+--
+--       本层只有 DIM_DATE 是表，理由是 ③：
+--         它的日期范围来自三张事实表的 MIN/MAX。做成视图的话，哪天有人插进
+--         一行 2027 年的成交，日期表当场多出 365 行 —— 而关系、时间智能、
+--         整套报表全建在它上面。维度的形状不该在没人注意时改变。表 = 显式控制。
+--       ⭐ 注意这正是视图那条优点的反面：
+--         "总是最新" 在事实表上是优点，在维度表上是缺点。
+--
+--       ⚠️ 这个结论只对当前数据量成立（最大的 JOIN 是 1,843 × 14，毫秒级）。
+--          到岗后面对千万行事实表时，FACT_SALES 几乎肯定要物化成表 —— 那时
+--          理由 ① 才真正生效。把【为什么这样选】写下来比选对本身更重要：
+--          选择会随数据量变，理由不会。
+--
+--   (d) ⚠️ 创建顺序有依赖
+--       MART.FACT_SALES 引用 MART.DIM_CUSTOMER（为了拿未知成员 -1）。
+--       Snowflake 建视图时会解析引用对象，所以 DIM_CUSTOMER 必须先建。
+--       本节的编号顺序即为可执行顺序，不要重排。
+--
+--   (e) ⚠️ 换源后 Power BI 里列名会是大写（AMOUNT_RMB），需在 Power Query 里
+--       统一改回小写，否则现有 37 个度量值会集体报错（它们全引用小写列名）。
+--       见 [1.0](c)。
+
+
+-- [3.1] DIM_DATE —— 日期维度，730 行（2025-01-01 ~ 2026-12-31）
+--   ⭐ 为什么要一张日期表，而不是直接用 fact_sales[sale_date]：
+--     · 时间智能函数要求【连续无缺口的整年】（TOTALYTD 要从 1 月 1 日起算）
+--     · 没成交的日子也要有一行 —— "没有成交" 和 "没有这一天" 是两件事：
+--       有行而度量值为空 = 折线图上一个空点；没有行 = 那天整个不存在，线连过去
+--     · 一致性维度：三张事实表共用同一套日期
+--     · 未来日期是留给预算 / 目标 / 产量计划的
+--   ⚠️ 代价：日期表覆盖整年 → 未发生的月份需要护栏
+--      （模块 4 那些 IF(NOT ISBLANK([Total Amount]), …) 就是在付这笔账）
+--
+--   ⭐ SQL 没有 DAX 的 CALENDAR()，凭空造行要靠 GENERATOR：
+--     · GENERATOR(ROWCOUNT => n) 产生 n 行【没有任何列】的空壳
+--     · TABLE( … ) 把表函数的结果包成表，FROM 才能接
+--     · ⚠️ SEQ4() 不保证连续无间隙（官方文档明写），所以只借它的【顺序】、
+--       不要它的【值】：ROW_NUMBER() OVER (ORDER BY SEQ4()) 按定义必然连续。
+--       缺日期的日期表是最糟的那种 bug —— 时间智能不报错，只是算错。
+--     · ⚠️ ROWCOUNT => 只接常量，不能接算出来的天数。
+--       解法：生成过量（10000 天 ≈ 27 年）再用 WHERE 裁掉多余的。
+CREATE OR REPLACE TABLE IRON_ORE.MART.DIM_DATE AS
+WITH DATE_RANGE AS (
+         -- 三张事实表的实际最早 / 最晚。
+         -- ⚠️ 必须取三张的并集：只看 fact_sales 的话，哪天库存数据比成交早
+         --    一个月，那些库存行就会挂在日期表覆盖不到的日子上。
+         SELECT LEAST    ( ( SELECT MIN ( SALE_DATE )     FROM IRON_ORE.STAGING.STG_FACT_SALES ),
+                           ( SELECT MIN ( PRICE_DATE )    FROM IRON_ORE.STAGING.STG_FACT_INDEX_PRICE ),
+                           ( SELECT MIN ( SNAPSHOT_DATE ) FROM IRON_ORE.STAGING.STG_FACT_PORT_INVENTORY ) ) AS MIN_D,
+                GREATEST ( ( SELECT MAX ( SALE_DATE )     FROM IRON_ORE.STAGING.STG_FACT_SALES ),
+                           ( SELECT MAX ( PRICE_DATE )    FROM IRON_ORE.STAGING.STG_FACT_INDEX_PRICE ),
+                           ( SELECT MAX ( SNAPSHOT_DATE ) FROM IRON_ORE.STAGING.STG_FACT_PORT_INVENTORY ) ) AS MAX_D
+         -- ⭐ MIN(列) 是【纵向】（一列多行，忽略 NULL）；LEAST(a,b,c) 是【横向】
+         --    （一行多值，任一为 NULL 则结果 NULL）。聚合函数对 NULL 宽容，
+         --    行内函数对 NULL 严格。
+     ),
+     BOUNDS AS (
+         -- 扩展到整年。⚠️ DATE_TRUNC 在当前数据上是 no-op（最早日期本就是 1/1），
+         --    但不是多余的：若最早成交是 2025-03-15，没有它日期表就从三月中开始，
+         --    TOTALYTD 少算两个半月且不报错。
+         --    "今天没起作用" 不是删掉它的理由 —— 那是把规则退化成巧合。
+         SELECT DATE_TRUNC ( 'year', MIN_D ) AS START_D,
+                LAST_DAY   ( MAX_D, 'year' ) AS END_D
+         FROM DATE_RANGE
+     ),
+     CAL AS (
+         SELECT DATEADD ( day, ROW_NUMBER() OVER ( ORDER BY SEQ4() ) - 1, B.START_D ) AS D,
+                B.END_D                      -- 带出来给外层 WHERE 用；CTE 外层只看得到 CTE 输出的列
+         FROM TABLE ( GENERATOR ( ROWCOUNT => 10000 ) ),
+              BOUNDS B                       -- 逗号 = 交叉连接。BOUNDS 必然 1 行，
+                                             -- 效果是把起止日期贴到每一行上
+     )
+SELECT D                                                 AS DATE,
+       YEAR      ( D )                                   AS YEAR,
+       'Q' || QUARTER ( D )                              AS QUARTER,      -- ⚠️ 必须是 'Q1' 字符串，Power BI 现有格式
+       MONTH     ( D )                                   AS MONTH,
+       TO_CHAR   ( D, 'YYYY-MM' )                        AS YEAR_MONTH,
+       MONTHNAME ( D )                                   AS MONTH_NAME,   -- ⚠️ 按字母排是错的，Power BI 里要用 MONTH 做 Sort by column
+       DAYNAME   ( D )                                   AS DAY_NAME,
+       DAYOFWEEK ( D )                                   AS DAY_OF_WEEK,
+       DAYNAME ( D ) IN     ( 'Sat', 'Sun' )             AS IS_WEEKEND,
+       DAYNAME ( D ) NOT IN ( 'Sat', 'Sun' )             AS IS_TRADING_DAY,
+       -- ⭐⭐ BHP 财年 = 7 月 1 日 ~ 6 月 30 日（澳洲公司通例）。
+       --    FY26 = 2025-07 → 2026-06。所有对外公告、预算、考核都按它走。
+       --    没有这两列的话，每张报表都要在 DAX 里重算一次财年，而每个人算法可能不同。
+       CASE WHEN MONTH ( D ) >= 7 THEN YEAR ( D ) + 1
+            ELSE YEAR ( D ) END                          AS FISCAL_YEAR,
+       'FY Q' || QUARTER ( DATEADD ( month, 6, D ) )     AS FISCAL_QUARTER
+       -- ⭐ +6 个月把财年"伪装"成日历年：7 月 → 次年 1 月，于是 QUARTER() 直接就对。
+       --    FISCAL_YEAR 用 CASE 是因为规则显式、好读；这里用位移是因为写 CASE 要四个分支。
+FROM CAL
+WHERE D <= END_D;
+--   ⚠️ IS_WEEKEND 用 DAYNAME 而不是 DAYOFWEEK：后者的编号取决于账号参数
+--      WEEK_START（和 TIMEZONE 同一类静默配置坑）。判断用不受配置影响的那个。
+--   验收：730 行 / 730 个不重复日期 / DATEDIFF+1 = 730 —— 三个数相等同时证明
+--        "不重复" 和 "无缺口"。(+1 是围栏问题：DATEDIFF 数的是间隔，不是天数。)
+
+
+-- [3.2] DIM_CUSTOMER —— 客户维度 + 未知成员，14 行（视图）
+--   ⭐ 为什么要 "未知客户 -1" 这一行（10-03 star_schema.md 的结论）：
+--     · 删掉孤儿成交   → 总账少 5,192 万，对不上
+--     · 外键留空       → Power BI 自动造一个看不见的空白行，图表冒出 (Blank)
+--     · ✅ 未知成员 -1 → 孤儿有明确归属，总账不变，报表显示"未知客户"
+--   ⚠️ CREDIT_DAYS 必须是 NULL 不能是 0：填 0 会让"没有账期"被当成"账期零天"
+--      算进加权平均（11-20 实测 30.73 vs 30.79）。NULL 是诚实的，0 是撒谎的。
+--   ⚠️ 这一步只是【造坑】。事实表里的孤儿仍写着 999/998/997，和 -1 并不相等 ——
+--      要让它们落进来，还得在 [3.5] 那一侧【填坑】。两步缺一不可。
+CREATE OR REPLACE VIEW IRON_ORE.MART.DIM_CUSTOMER AS
+SELECT CUSTOMER_ID, CUSTOMER_NAME, CUSTOMER_TYPE, REGION, PROVINCE, CREDIT_DAYS
+FROM IRON_ORE.STAGING.STG_DIM_CUSTOMER
+UNION ALL
+SELECT -1                              AS CUSTOMER_ID,     -- 这些别名其实被忽略
+       '未知客户'                       AS CUSTOMER_NAME,   -- （UNION ALL 取第一个分支的列名），
+       '未知'                           AS CUSTOMER_TYPE,   -- 但留着等于注释：一眼看出 -1 对应哪一列
+       '未知'                           AS REGION,
+       '未知'                           AS PROVINCE,
+       CAST ( NULL AS NUMBER(3,0) )    AS CREDIT_DAYS;     -- 字面量 NULL 显式带类型，别指望推断
+--   ⚠️ 用 UNION ALL 不用 UNION：这里没有重复可去，UNION 还要多付一次排序。
+--   ⚠️ REGION 多了一个取值 '未知' —— [3.9] 的值域检查要把它算进去。
+--      （同 11-12 RLS 那件事：三个区加起来 1,838 ≠ 1,843，差的正是 region='未知' 的 5 笔。）
+
+
+-- [3.3] DIM_PORT —— 港口维度，8 行（视图，相对 STAGING 无变化）
+--   ⭐ 什么都不改也要存在：MART 是契约，缺了港口维度使用者会困惑"港口在哪"，
+--      而且权限可以只开放 MART 不开放 STAGING。
+--   ⚠️ 完全透传时 SELECT * 的诱惑最大、风险也最大 —— 这种视图什么都不做，
+--      所以没人会再看它，上游加列改名会一声不吭地透传到 Power BI。
+CREATE OR REPLACE VIEW IRON_ORE.MART.DIM_PORT AS
+SELECT PORT_ID, PORT_NAME, PORT_NAME_EN, PROVINCE, REGION
+FROM IRON_ORE.STAGING.STG_DIM_PORT;
+--   📌 没有加 "省份 - 港口" 拼接列，虽然想过：那是【显示】不是【数据】。
+--      分隔符、顺序、语言都是报表设计决定、会变；Power BI 的层级（Hierarchy）
+--      更合适。判断标准：这一列是"这个东西本身是什么"，还是"我想怎么显示它"？
+
+
+-- [3.4] DIM_PRODUCT —— 矿种维度，7 行（视图，相对 STAGING 无变化）
+--   化验值（FE_CONTENT / SIO2 / AL2O3 / P / S）在这里有业务含义：
+--   IODEX 指数的基准品位是 62% Fe，高于 62 卖溢价、低于打折扣。
+CREATE OR REPLACE VIEW IRON_ORE.MART.DIM_PRODUCT AS
+SELECT PRODUCT_ID, PRODUCT_NAME, PRODUCT_NAME_EN, PRODUCT_TYPE,
+       FE_CONTENT, SIO2, AL2O3, P_CONTENT, S_CONTENT
+FROM IRON_ORE.STAGING.STG_DIM_PRODUCT;
+
+
+-- [3.5] FACT_SALES —— 成交事实，1,843 行（视图）
+--   ⭐ 这是 [3.2] 的【填坑】那一步：把匹配不上维度表的 CUSTOMER_ID 归到 -1。
+--   两列都要保留：
+--     CUSTOMER_ID   原值（999/998/997 照原样），排查孤儿时用
+--     CUSTOMER_KEY  归一后的键 —— ⚠️【Power BI 的关系建在这一列上】，列名不能改
+--   ⚠️ LEFT JOIN 不能换成 INNER：后者会让 5 条孤儿成交直接消失，总账少 5,192 万
+--      （11-06 读别人 M 代码时的 JoinKind.Inner 同一个坑）。
+--   ⚠️ COALESCE 的第一个参数必须是 C.CUSTOMER_ID（维度侧）：
+--      S.CUSTOMER_ID 永远不是 NULL（它是 999），写成 S 则 COALESCE 等于什么也没做，
+--      【而且不报错】—— 每行都有数字，只有 COUNT_IF(CUSTOMER_KEY = -1) 返回 0
+--      而不是 5 时才看得出来。这就是对账要写具体数字而不是"有就行"的理由。
+--   ⚠️ 用 COALESCE(…, -1) 而不是 CASE WHEN CUSTOMER_ID IN (997,998,999)：
+--      后者写死了今天的孤儿，下个月新孤儿会漏（10-24 同一个判断）。
+CREATE OR REPLACE VIEW IRON_ORE.MART.FACT_SALES AS
+SELECT S.SALE_ID,
+       S.SALE_DATE,
+       S.CUSTOMER_ID,                                   -- 原值，备查
+       COALESCE ( C.CUSTOMER_ID, -1 ) AS CUSTOMER_KEY,  -- 建关系用的那一列
+       S.PRODUCT_ID,
+       S.PORT_ID,
+       S.TONNES_WET,
+       S.MOISTURE_PCT,
+       S.PRICE_RMB_PER_WMT,
+       S.AMOUNT_RMB,
+       S.INDEX_USD_PER_DMT,
+       S.USD_CNY_RATE,
+       S.SALESPERSON
+FROM IRON_ORE.STAGING.STG_FACT_SALES S
+LEFT JOIN IRON_ORE.MART.DIM_CUSTOMER C
+       ON S.CUSTOMER_ID = C.CUSTOMER_ID;
+--   ⭐ 匹配发生在 ON，不在 SELECT。FROM/JOIN 先拼出一张宽表（左 12 列 + 右 6 列，
+--      没匹配上的右半边全是 NULL），SELECT 只是从这张宽表里挑列。
+--      NULL 是 LEFT JOIN 造出来的，原数据里一个都没有。
+--   验收：1,843 行 / CUSTOMER_KEY = -1 恰好 5 行 / 14 个不重复键 /
+--        SUM(AMOUNT_RMB) = 27,106,012,244.79（一分不能变 —— MART 只重新组织，
+--        不改变业务事实；变了就说明 JOIN 丢了行或重复了行）
+--        且 1,838 匹配 + 5 孤儿 = 1,843，正是 10-24 Power Query Merge 看到的那个数。
+
+
+-- [3.6] FACT_INDEX_PRICE —— 指数价格，434 行（视图，相对 STAGING 无变化）
+CREATE OR REPLACE VIEW IRON_ORE.MART.FACT_INDEX_PRICE AS
+SELECT PRICE_DATE, INDEX_NAME, USD_PER_DMT, USD_CNY_RATE
+FROM IRON_ORE.STAGING.STG_FACT_INDEX_PRICE;
+
+
+-- [3.7] FACT_PORT_INVENTORY —— 港口库存周快照，4,872 行（视图，相对 STAGING 无变化）
+--   ⚠️ 这是【存量】不是流量：按时间求和没有意义（同一批矿会被数 N 次）。
+--      Power BI 里所有数值列的 Summarize by 要设成 None。
+CREATE OR REPLACE VIEW IRON_ORE.MART.FACT_PORT_INVENTORY AS
+SELECT SNAPSHOT_DATE, PORT_ID, PRODUCT_ID, STOCK_TONNES
+FROM IRON_ORE.STAGING.STG_FACT_PORT_INVENTORY;
+
+
+-- [3.9] MART 层验收（待写）
+--   计划：沿用 [2.9] 的格式（表 · 检查项 · 实际 · 期望 · STATUS，一个 UNION ALL）。
+--   相对 [2.9] 要新增两类：
+--     (a) 外键完整性 —— 两个方向都查：
+--         · 事实表的 PRODUCT_ID / PORT_ID / CUSTOMER_KEY 在维度表里找得到吗（是错）
+--         · 有没有维度成员从未出现在事实表里（不一定是错，但报表会出空白行，
+--           "没有数据" 和 "数据丢了" 要分得清）
+--     (b) ⭐⭐ 发票计算链对账 —— 全项目最有业务含量的检查：
+--           INDEX_USD_PER_DMT × USD_CNY_RATE × (1 − MOISTURE_PCT/100) × TONNES_WET
+--             ≈ AMOUNT_RMB
+--         原理：dmt = 干吨，指数按【干吨】报价，货按【湿吨】装船卖。
+--               干吨 = 湿吨 × (1 − 水分%)。
+--         对不上的行要么是溢价/折扣（业务上正常），要么是数据错 —— 这正是需要
+--         去问数据主人的那类问题。
+--   另外两项带过来的待办：
+--     · DIM_DATE 的 IS_TRADING_DAY 目前只等于"不是周末"，中国/新加坡法定节假日
+--       需要外部数据才能补（真实指数序列 20 个月应缺 15–20 个工作日，这份合成
+--       数据缺 0 个）。
+--     · 值域检查里凡是"范围其实取决于某个维度"的（水分按矿种、单价按品位），
+--       应升级成分组检查 —— 一刀切会制造假阳性，而假阳性会让检查慢慢死掉。
