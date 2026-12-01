@@ -58,6 +58,28 @@ It is now 729 rows that reconcile to the source to the cent
 - **Resolve names with a mapping table someone else can maintain**, rather
   than with one-off replacements.
 
+## The method underneath
+
+Every finding above has the same shape: arithmetically correct, and wrong.
+None of them raised an error. What came out of chasing them is written up in
+[`notes/data_quality_method.md`](notes/data_quality_method.md). Three ideas
+from it:
+
+- **Investigation and verification ask different questions.** Investigating
+  the raw layer asks *how should I write this?*, and may legitimately return
+  non-zero. Verifying the loaded layer asks *did it do what I meant?*, and must
+  return zero — a check that is permanently red gets its expected value edited
+  or gets ignored, and either way it stops being a check.
+- **Bad rows are fixed, flagged, quarantined or blocked — never dropped.**
+  Dropping produces a clean-looking total that is short by an unknown amount.
+  The guard is conservation — rows in = rows loaded + rows rejected — enforced
+  by classifying each row once and routing on the classification, rather than
+  by remembering to check.
+- **The generic checks have never found anything here.** Null, whitespace and
+  castability counts return zero on every table in this repository. Every real
+  defect above was caught either by reconciling against an independently known
+  figure, or by someone knowing what the number meant.
+
 ## Layout
 
 | | |
@@ -66,7 +88,7 @@ It is now 729 rows that reconcile to the source to the cent
 | `sql/` | A seven-check data-quality suite, and the exercise queries behind it |
 | `excel/` | Power Query cleaning of the dirty ledger |
 | `powerbi/` | The star-schema model |
-| `notes/` | Working notes on dimensional modelling, and on measures vs calculated columns |
+| `notes/` | The data-quality method above, plus working notes on dimensional modelling, filter context, and measures vs calculated columns |
 
 ## Reproducing it
 
