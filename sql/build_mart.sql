@@ -38,7 +38,7 @@
 --     [2.6]  STG_FACT_INDEX_PRICE    指数价格（日）      434 行
 --     [2.7]  STG_FACT_PORT_INVENTORY 港口库存（周快照）  4,872 行
 --     [2.8]  拒绝表（预留）
---     [2.9]  STAGING 层验收（三层，一个 UNION ALL）
+--     [2.9]  STAGING 层验收（30 项，三层，一个 UNION ALL）
 --   [3]    MART —— 星型模型（供 Power BI 消费）
 --     [3.0]  ⭐ 设计决定：MART 是契约 · 视图 vs 表 · 创建顺序有依赖
 --     [3.1]  DIM_DATE                日期维度【表】      730 行
@@ -48,7 +48,8 @@
 --     [3.5]  FACT_SALES              成交 + CUSTOMER_KEY  1,843 行
 --     [3.6]  FACT_INDEX_PRICE        指数价格（日）      434 行
 --     [3.7]  FACT_PORT_INVENTORY     港口库存（周快照）  4,872 行
---     [3.9]  MART 层验收（待写：外键完整性 ＋ ⭐ 发票计算链对账）
+--     [3.9]  MART 层验收（25 项，一个 UNION ALL）
+--     [3.A]  ⭐ 调查查询 —— 块矿溢价与品位（【不是】验收，期望值不是 0）
 -- ============================================================================
 
 
@@ -457,6 +458,21 @@ UNION ALL SELECT 'FACT_SALES', '3 值域',
 FROM IRON_ORE.STAGING.STG_FACT_SALES
 UNION ALL SELECT 'FACT_SALES', '3 主键唯一', COUNT(*) - COUNT ( DISTINCT SALE_ID ), 0
 FROM IRON_ORE.STAGING.STG_FACT_SALES
+UNION ALL SELECT 'FACT_SALES', '3 金额=吨数x单价',
+       COUNT_IF ( ABS ( AMOUNT_RMB - TONNES_WET * PRICE_RMB_PER_WMT ) > 0.01 ), 0
+       -- ⭐⭐ 这是本脚本里唯一一条【跨列】的检查。前面所有检查都只看一列自己
+       --    （能不能转、在不在范围内、重不重复），而这一条看的是【几列之间的关系】。
+       --    实测价值：一条金额小数点左移一位的行（19,000 x 890 应为 16,910,000，
+       --    写成 1,691,000，差 1,522 万）通过了转换失败 / 值域 / 唯一性 / 外键
+       --    全部检查 —— 三个数单独看都完全正常，放在一起才错。
+       --    ⚠️ 必须带容差：NUMBER(18,2) x NUMBER(18,2) = NUMBER(38,4)，
+       --       而 AMOUNT_RMB 只存两位，舍入必然产生差异，写 <> 会几乎每行都"失败"。
+       --       这里用绝对容差 0.01（舍入误差上限 0.005）；各行数量级差很大时
+       --       要改用相对容差 ABS(差)/金额。
+       --    ⭐ 为什么放在 [2.9] 而不是 MART 层：三列都在 STAGING 就有了，
+       --       是无歧义的算术，而且 MART 的事实表是【视图】—— 视图没有闸门，
+       --       STAGING 一有脏行，MART 和 Power BI 立刻就有。检查要放在能放的最早一层。
+FROM IRON_ORE.STAGING.STG_FACT_SALES
 
 -- ---- DIM_CUSTOMER ----------------------------------------------------------
 UNION ALL SELECT 'DIM_CUSTOMER', '1 行数', COUNT(*), 13 FROM IRON_ORE.STAGING.STG_DIM_CUSTOMER
@@ -795,23 +811,169 @@ SELECT SNAPSHOT_DATE, PORT_ID, PRODUCT_ID, STOCK_TONNES
 FROM IRON_ORE.STAGING.STG_FACT_PORT_INVENTORY;
 
 
--- [3.9] MART 层验收（待写）
---   计划：沿用 [2.9] 的格式（表 · 检查项 · 实际 · 期望 · STATUS，一个 UNION ALL）。
---   相对 [2.9] 要新增两类：
---     (a) 外键完整性 —— 两个方向都查：
---         · 事实表的 PRODUCT_ID / PORT_ID / CUSTOMER_KEY 在维度表里找得到吗（是错）
---         · 有没有维度成员从未出现在事实表里（不一定是错，但报表会出空白行，
---           "没有数据" 和 "数据丢了" 要分得清）
---     (b) ⭐⭐ 发票计算链对账 —— 全项目最有业务含量的检查：
---           INDEX_USD_PER_DMT × USD_CNY_RATE × (1 − MOISTURE_PCT/100) × TONNES_WET
---             ≈ AMOUNT_RMB
---         原理：dmt = 干吨，指数按【干吨】报价，货按【湿吨】装船卖。
---               干吨 = 湿吨 × (1 − 水分%)。
---         对不上的行要么是溢价/折扣（业务上正常），要么是数据错 —— 这正是需要
---         去问数据主人的那类问题。
---   另外两项带过来的待办：
---     · DIM_DATE 的 IS_TRADING_DAY 目前只等于"不是周末"，中国/新加坡法定节假日
---       需要外部数据才能补（真实指数序列 20 个月应缺 15–20 个工作日，这份合成
---       数据缺 0 个）。
---     · 值域检查里凡是"范围其实取决于某个维度"的（水分按矿种、单价按品位），
---       应升级成分组检查 —— 一刀切会制造假阳性，而假阳性会让检查慢慢死掉。
+-- [3.9] MART 层验收 —— 25 项，一个结果集
+--   沿用 [1.9] / [2.9] 的格式：表 · 检查项 · 实际 · 期望 · STATUS，全 OK 即通过。
+--   相对 [2.9] 新增的是【外键完整性】—— STAGING 层按源组织，事实和维度还没连起来，
+--   所以这类检查做不了；到 MART 才做得了。
+WITH CHECKS AS (
+
+-- ---- 第 1 层：行数 ＋ 总额 --------------------------------------------------
+SELECT 'DIM_DATE' AS TBL, '1 行数' AS CHK, COUNT(*) AS ACTUAL, 730 AS EXPECTED FROM IRON_ORE.MART.DIM_DATE
+UNION ALL SELECT 'DIM_CUSTOMER',        '1 行数', COUNT(*),   14 FROM IRON_ORE.MART.DIM_CUSTOMER
+UNION ALL SELECT 'DIM_PORT',            '1 行数', COUNT(*),    8 FROM IRON_ORE.MART.DIM_PORT
+UNION ALL SELECT 'DIM_PRODUCT',         '1 行数', COUNT(*),    7 FROM IRON_ORE.MART.DIM_PRODUCT
+UNION ALL SELECT 'FACT_SALES',          '1 行数', COUNT(*), 1843 FROM IRON_ORE.MART.FACT_SALES
+UNION ALL SELECT 'FACT_INDEX_PRICE',    '1 行数', COUNT(*),  434 FROM IRON_ORE.MART.FACT_INDEX_PRICE
+UNION ALL SELECT 'FACT_PORT_INVENTORY', '1 行数', COUNT(*), 4872 FROM IRON_ORE.MART.FACT_PORT_INVENTORY
+
+UNION ALL SELECT 'FACT_SALES', '1 总额对账', SUM ( AMOUNT_RMB ), 27106012244.79
+FROM IRON_ORE.MART.FACT_SALES
+       -- ⭐ 本层最重要的一条。MART 做的是【重新组织】，不该改变任何业务事实。
+       --    这个数在 RAW / STAGING / MART 三层以及 Power BI 模型里必须完全一致 ——
+       --    变了就说明 [3.5] 的 LEFT JOIN 丢了行或重复了行。
+UNION ALL SELECT 'FACT_PORT_INVENTORY', '1 总量对账', ROUND ( SUM ( STOCK_TONNES ) ), 2339417586
+FROM IRON_ORE.MART.FACT_PORT_INVENTORY
+
+-- ---- 第 2 层：MART 特有的业务规则 ------------------------------------------
+UNION ALL SELECT 'DIM_DATE', '2 日期不重复', COUNT(*) - COUNT ( DISTINCT DATE ), 0
+FROM IRON_ORE.MART.DIM_DATE
+UNION ALL SELECT 'DIM_DATE', '2 日期无缺口',
+       COUNT(*) - ( DATEDIFF ( 'day', MIN ( DATE ), MAX ( DATE ) ) + 1 ), 0
+FROM IRON_ORE.MART.DIM_DATE
+       -- ⭐ 这两条合起来：行数 = 不重复数 = DATEDIFF+1，同时证明"不重复"和"无缺口"。
+       --    一个检查锁两个属性，比两个检查更难糊弄。
+       --    (+1 是围栏问题：DATEDIFF 数的是间隔，不是天数。)
+       --    缺日期的日期表是最糟的那种 bug —— 时间智能不报错，只是算少。
+
+UNION ALL SELECT 'DIM_CUSTOMER', '2 未知成员恰好 1 行', COUNT_IF ( CUSTOMER_ID = -1 ), 1
+FROM IRON_ORE.MART.DIM_CUSTOMER
+UNION ALL SELECT 'FACT_SALES', '2 孤儿归 -1 恰好 5 行', COUNT_IF ( CUSTOMER_KEY = -1 ), 5
+FROM IRON_ORE.MART.FACT_SALES
+       -- ⚠️ 这一条写具体数字 5 而不是"有就行"，是有原因的：
+       --    [3.5] 的 COALESCE 如果误写成 COALESCE(S.CUSTOMER_ID, -1)（事实侧而非维度侧），
+       --    结果是每行都有数字、不报错，只有这个数变成 0 才看得出来。
+UNION ALL SELECT 'DIM_CUSTOMER', '2 区域取值',
+       COUNT_IF ( REGION NOT IN ( '华东', '华北', '华中', '未知' ) ), 0
+FROM IRON_ORE.MART.DIM_CUSTOMER
+       -- ⚠️ 取值集合比 [2.9] 那条多了 '未知' —— 因为 [3.2] 加了未知成员。
+       --    加一行维度数据会让下游的值域检查跟着变，这类连带影响容易漏。
+
+-- ---- 第 3 层：外键完整性，方向 ① 事实 → 维度（孤儿，是错）------------------
+--   ⚠️ 一律用 NOT EXISTS 不用 NOT IN：子查询那一列只要有一个 NULL，
+--      NOT IN 就返回零行【且不报错】（x<>A AND x<>B AND x<>NULL 永远 UNKNOWN）。
+UNION ALL SELECT 'FACT_SALES', '3 FK -> DIM_CUSTOMER', COUNT(*), 0
+FROM IRON_ORE.MART.FACT_SALES F
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.DIM_CUSTOMER D WHERE D.CUSTOMER_ID = F.CUSTOMER_KEY )
+UNION ALL SELECT 'FACT_SALES', '3 FK -> DIM_PRODUCT', COUNT(*), 0
+FROM IRON_ORE.MART.FACT_SALES F
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.DIM_PRODUCT D WHERE D.PRODUCT_ID = F.PRODUCT_ID )
+UNION ALL SELECT 'FACT_SALES', '3 FK -> DIM_PORT', COUNT(*), 0
+FROM IRON_ORE.MART.FACT_SALES F
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.DIM_PORT D WHERE D.PORT_ID = F.PORT_ID )
+UNION ALL SELECT 'FACT_SALES', '3 FK -> DIM_DATE', COUNT(*), 0
+FROM IRON_ORE.MART.FACT_SALES F
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.DIM_DATE D WHERE D.DATE = F.SALE_DATE )
+UNION ALL SELECT 'FACT_INDEX_PRICE', '3 FK -> DIM_DATE', COUNT(*), 0
+FROM IRON_ORE.MART.FACT_INDEX_PRICE F
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.DIM_DATE D WHERE D.DATE = F.PRICE_DATE )
+UNION ALL SELECT 'FACT_PORT_INVENTORY', '3 FK -> DIM_PORT', COUNT(*), 0
+FROM IRON_ORE.MART.FACT_PORT_INVENTORY F
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.DIM_PORT D WHERE D.PORT_ID = F.PORT_ID )
+UNION ALL SELECT 'FACT_PORT_INVENTORY', '3 FK -> DIM_PRODUCT', COUNT(*), 0
+FROM IRON_ORE.MART.FACT_PORT_INVENTORY F
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.DIM_PRODUCT D WHERE D.PRODUCT_ID = F.PRODUCT_ID )
+UNION ALL SELECT 'FACT_PORT_INVENTORY', '3 FK -> DIM_DATE', COUNT(*), 0
+FROM IRON_ORE.MART.FACT_PORT_INVENTORY F
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.DIM_DATE D WHERE D.DATE = F.SNAPSHOT_DATE )
+       -- ⭐ 日期那三条特别值得跑：DIM_DATE 的范围是【算出来的】，不是人工维护的。
+       --    它们过了，才证明 [3.1] 里 DATE_TRUNC / LAST_DAY 那两层整年扩展
+       --    真的盖住了全部三张事实表。
+
+-- ---- 第 4 层：外键完整性，方向 ② 维度 → 事实（未使用的成员）-----------------
+--   ⚠️ 这个方向【不一定是错】，但要知道：从没出现过的维度成员会在报表上
+--      变成一行全空白，然后有人来问你。"没有数据" 和 "数据丢了" 必须分得清。
+--   ⚠️ 不查 DIM_DATE：730 天里只有 608 天有成交，那 122 个空日子是【故意的】
+--      （时间智能、预算、目标都挂在未来日期上）。清单要按表裁剪，不能机械套用。
+UNION ALL SELECT 'DIM_CUSTOMER', '4 未使用的成员', COUNT(*), 0
+FROM IRON_ORE.MART.DIM_CUSTOMER D
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.FACT_SALES F WHERE F.CUSTOMER_KEY = D.CUSTOMER_ID )
+UNION ALL SELECT 'DIM_PORT', '4 未使用的成员', COUNT(*), 0
+FROM IRON_ORE.MART.DIM_PORT D
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.FACT_SALES F WHERE F.PORT_ID = D.PORT_ID )
+UNION ALL SELECT 'DIM_PRODUCT', '4 未使用的成员', COUNT(*), 0
+FROM IRON_ORE.MART.DIM_PRODUCT D
+WHERE NOT EXISTS ( SELECT 1 FROM IRON_ORE.MART.FACT_SALES F WHERE F.PRODUCT_ID = D.PRODUCT_ID )
+       -- ⚠️ 这三条的期望值 0 是【假设】而非事实：真有一个港口从没成交过也不是错。
+       --    今天实测全 0，所以留在验收块里；哪天变成非 0，第一步是问"这是新增的
+       --    维度成员还是数据丢了"，而不是直接改期望值。
+
+)
+SELECT TBL, CHK, ACTUAL, EXPECTED,
+       IFF ( ACTUAL = EXPECTED, 'OK', '*** FAIL ***' ) AS STATUS
+FROM CHECKS
+ORDER BY TBL, CHK;
+
+
+
+-- ############################################################################
+-- [3.A] ⭐ 调查查询 —— 【不是】验收，期望值不是 0
+-- ############################################################################
+--   发票计算链的前半段：
+--       PRICE_RMB_PER_WMT  ≈  INDEX_USD_PER_DMT × USD_CNY_RATE × (1 − MOISTURE_PCT/100)
+--   （dmt = 干吨。指数按干吨报价，货按湿吨装船；干吨 = 湿吨 × (1 − 水分)。）
+--
+--   ⭐⭐ 为什么它不能放进 [3.9]：
+--     后半段（金额 = 吨数 × 单价）是【恒等式】，偏离就是错，期望 0。
+--     前半段是【近似】，偏离是【正常的】—— 实际成交价本来就不等于指数推算值：
+--       · 品位：基准是 62% Fe，7 个矿种各不相同，高于 62 溢价、低于折扣
+--       · 杂质：SiO2 / Al2O3 / P / S 超标扣罚
+--       · 运费：指数是 CFR 到岸，FOB 离岸要减运费
+--       · 长协 vs 现货、谈判
+--     把它当成"期望 0"去查，会得到 1,843 行"失败"，然后这个检查被关掉。
+--     ⭐ 把"必须为 0 的检查"和"拿来看的查询"混在一起，是检查失效最常见的方式。
+--
+--   所以这里问的不是"对不对"，而是"偏离能不能被解释"。
+SELECT P.PRODUCT_NAME,
+       P.PRODUCT_TYPE,
+       P.FE_CONTENT,
+       COUNT(*)                                                             AS N_DEALS,
+       ROUND ( AVG ( F.PRICE_RMB_PER_WMT ), 2 )                             AS AVG_ACTUAL_PRICE,
+       ROUND ( AVG ( F.INDEX_USD_PER_DMT * F.USD_CNY_RATE
+                     * ( 1 - F.MOISTURE_PCT / 100 ) ), 2 )                  AS AVG_IMPLIED_PRICE,
+       ROUND ( AVG ( F.PRICE_RMB_PER_WMT
+                     / ( F.INDEX_USD_PER_DMT * F.USD_CNY_RATE
+                         * ( 1 - F.MOISTURE_PCT / 100 ) ) - 1 ) * 100, 2 )  AS AVG_PREMIUM_PCT
+FROM IRON_ORE.MART.FACT_SALES F
+JOIN IRON_ORE.MART.DIM_PRODUCT P ON F.PRODUCT_ID = P.PRODUCT_ID
+GROUP BY P.PRODUCT_NAME, P.PRODUCT_TYPE, P.FE_CONTENT
+ORDER BY P.FE_CONTENT DESC;
+--
+--   ⭐ 实测结果（2026-12-02）—— 溢价由【两个】因素决定，不是一个：
+--
+--     纽曼块   65.0  →  23.35%  ┐ 块矿
+--     PB块     62.5  →  19.66%  ┘
+--     纽曼粉   62.8  →  14.13%  ┐
+--     PB粉     61.5  →  12.20%  │
+--     金布巴粉 61.0  →  11.52%  │ 粉矿
+--     麦克粉   60.8  →  11.31%  │
+--     杨迪粉   58.0  →   7.39%  ┘
+--
+--     · 粉矿内部按品位完全单调 ✅   · 块矿内部按品位完全单调 ✅
+--     · 同品位下块比粉高约 5–6 个点（PB块 62.5 的溢价高于纽曼粉 62.8）
+--
+--   ⭐ 块矿溢价的业务原因：块矿可以【直接入高炉】，粉矿必须先经烧结厂压块 ——
+--      额外的设备、能耗、排放。钢厂付的溢价就是它省下的烧结成本。
+--      普氏单独报【块矿溢价】（美分/干吨度），而它是中国环保政策的晴雨表：
+--      冬季限产、重污染应急期间烧结机受限，块矿需求上升，溢价走高。
+--      BHP 同时卖纽曼块和 PB 块，这个数字到岗后天天要看。
+--
+--   ⭐ 方法上的一条：一个"不符合预期"的结果，第一反应不该是"数据错了"，
+--      而是"我的模型里少了一个变量"。这里缺的那个变量就写在 PRODUCT_NAME 里。
+--
+--   ⚠️ 注意 AVG_IMPLIED_PRICE 七个矿种全在 798–807 之间，几乎是一条平线 ——
+--      因为指数只有一个（IODEX 62% Fe），它对矿种一无所知。
+--      ⭐ 基准是盲的，溢价才是信息。
+--
+--   ⬜ 待做：组内离群检测（按矿种算溢价的均值和标准差，标记偏离超过 N 个标准差
+--      的单行）。⚠️ 它同样【不能】放进 [3.9] —— 正态下约 0.3% 的行天生就在
+--      3σ 之外，1,843 行里大约 5 行，它会永远返回非零。
