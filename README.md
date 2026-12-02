@@ -1,7 +1,7 @@
 # Iron Ore Sales Reporting
 
-A self-directed project: a cleaned dataset, a star-schema model, and the
-data-quality checks underneath them.
+A self-directed project: a cleaned dataset, a warehouse built in three
+layers, a star-schema model, and the data-quality checks underneath them.
 
 **The data is synthetic.** It is modelled on spot iron ore sales into China —
 1,843 transactions across 2025–2026, 13 counterparties, 8 ports, 7 ore grades
@@ -58,6 +58,53 @@ It is now 729 rows that reconcile to the source to the cent
 - **Resolve names with a mapping table someone else can maintain**, rather
   than with one-off replacements.
 
+## Building the warehouse
+
+The cleaning above produces a good dataset. `sql/build_mart.sql` does the same
+job the way it would be done in production: a Snowflake database in three
+layers, rebuilt from empty by running one file top to bottom.
+
+```
+RAW       every column VARCHAR, landed as-is
+STAGING   trimmed, cast, one table per source
+MART      star schema — 4 dimensions, 3 facts, views but one
+```
+
+**RAW is all text on purpose.** A column declared `DATE` rejects the file and
+tells you nothing; a column declared `VARCHAR` accepts it and lets a query
+count exactly how many values *would* fail to convert, and show them. The
+conversion happens in STAGING with `TRY_CAST`, so a bad value becomes a null
+that can be found rather than an error that stops the load.
+
+**Snowflake enforces data types and `NOT NULL`. Nothing else.** `PRIMARY KEY`,
+`UNIQUE` and `FOREIGN KEY` are recorded as metadata and not enforced; `CHECK`
+is not supported at all. A duplicate key or an orphan foreign key loads
+without complaint. The verification queries in this file are therefore not a
+second opinion — they are the only enforcement there is.
+
+They are split by what they are allowed to return:
+
+| | |
+|---|---|
+| `[1.9]` RAW — 6 | Investigation. Row counts and conversion-failure counts; may legitimately be non-zero. |
+| `[2.9]` STAGING — 30 | Must be zero: rows preserved, no failed conversions, values in range, keys unique. |
+| `[3.9]` MART — 25 | Must be zero: dimension grain, no orphan keys, totals unchanged end to end. |
+
+Run against an empty account the file passes all 61 and reproduces two figures
+known independently: **27,106,012,244.79** in sales and **2,339,417,586**
+tonnes of stock.
+
+MART is views rather than tables, so it tracks STAGING without a rebuild step.
+`DIM_DATE` is the exception, and is a table: a date dimension that silently
+changes its range when the facts change is a date dimension that hides missing
+data.
+
+One defect survives all three layers. A transaction with a misplaced decimal
+point is a valid number, in range, with a unique key and a real customer —
+every generic check passes it. It is caught only by the identity that defines
+the invoice, amount = tonnes x unit price, which is the thirtieth check and
+the only cross-column one.
+
 ## The method underneath
 
 Every finding above has the same shape: arithmetically correct, and wrong.
@@ -85,15 +132,21 @@ from it:
 | | |
 |---|---|
 | `data/` | Synthetic source data, including the dirty ledger the cleaning starts from |
-| `sql/` | A seven-check data-quality suite, and the exercise queries behind it |
+| `sql/` | `build_mart.sql` — the Snowflake build, RAW to MART, with 61 checks. Also a seven-check DuckDB suite and the exercise queries behind it |
 | `excel/` | Power Query cleaning of the dirty ledger |
 | `powerbi/` | The star-schema model |
 | `notes/` | The data-quality method above, plus working notes on dimensional modelling, filter context, and measures vs calculated columns |
 
 ## Reproducing it
 
-Paths inside the scripts are relative to the repository root, so run them from
-there, against DuckDB:
+**Snowflake.** `sql/build_mart.sql` runs top to bottom in a worksheet against
+an empty account. It creates the database, the three schemas and an internal
+stage; load `data/*.csv` into that stage, then keep going. The check blocks are
+`[1.9]`, `[2.9]` and `[3.9]`: the first prints row counts to compare against
+the source files, and the other two must return `OK` on every row.
+
+**DuckDB.** Paths inside the scripts are relative to the repository root, so
+run them from there:
 
 1. `data/load_into_duckdb.sql` creates the tables and prints the expected row
    counts (fact_sales 1843, dim_customer 13, fact_port_inventory 4872, and so on).
@@ -102,9 +155,11 @@ there, against DuckDB:
 
 ## A note on the model
 
-There are no report pages, and that is deliberate. A chart built over a wrong
-relationship or an average of averages looks correct and is wrong, so the
-model, the relationships and the checks came first. All relationships are
-single-direction, and the date table is marked as a date table.
+The model came before the report pages, and that order was deliberate. A chart
+built over a wrong relationship or an average of averages looks correct and is
+wrong, so the relationships and the checks came first and the three pages came
+after. All relationships are single-direction, the date table is marked as a
+date table, and one row-level security role restricts a reader to a single
+region.
 
-Built with DuckDB, SQL, Power Query and Power BI.
+Built with Snowflake, DuckDB, SQL, Power Query and Power BI.
