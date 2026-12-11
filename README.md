@@ -163,3 +163,16 @@ date table, and one row-level security role restricts a reader to a single
 region.
 
 Built with Snowflake, DuckDB, SQL, Power Query and Power BI.
+
+## Power BI Business Dashboard (`powerbi/`)
+
+Two Power BI workbooks are included in `powerbi/`:
+
+- **`Yihang_Lu_IronOre_Snowflake.pbix`** *(primary)*: Connected directly to `IRON_ORE.MART` views in Snowflake with verified **Query Folding** (`View Native Query` active on column lowercasing) and cloud scheduled refresh configured in Power BI Service.
+- **`Yihang_Lu_IronOre_Model.pbix` + `.pbip` project files**: Local CSV-backed version preserved for offline portability and plain-text DAX/M code inspection on GitHub.
+
+### Report Pages (4-Page Executive Layout)
+1. **Sales Overview**: Revenue (`27.11bn RMB`), Volume (`29.78M WMT`), Weighted Avg Realised Price (`910.24 RMB/WMT`), Deal Count (`1,843`), monthly revenue vs. 3-month rolling average, top customers, and regional share.
+2. **Port & Inventory**: Point-in-time `Closing Stock` (`26.49M`) and `Avg Weekly Stock` (`26.89M`) built with semi-additive DAX logic (preventing weekly snapshot double-counting), plus a Port × Product inventory heatmap.
+3. **Pricing & Premium**: Realised Price (`¥910.24`) vs. moisture- and FX-adjusted `Avg Implied Index Price` (`¥804.03`), highlighting lump-grade premiums (`19%–23%`) over fines (`7%–14%`).
+4. **Guide & Definitions**: In-report metric glossary and business FAQ for self-service hand-over.
