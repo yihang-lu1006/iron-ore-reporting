@@ -1,0 +1,69 @@
+table dim_date
+	lineageTag: 3ce00993-25b1-4895-95a6-978939d5689e
+	dataCategory: Time
+
+	column Date
+		isKey
+		formatString: yy/mm/dd
+		lineageTag: d4ba8cd1-3474-474f-8911-70cb933e788f
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Date]
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+		annotation PBI_FormatHint = {"isDateTimeCustom":true}
+
+	column year
+		formatString: 0
+		lineageTag: 300b90b2-a6d2-45f1-bff9-f7826432b4e0
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [year]
+
+		annotation SummarizationSetBy = User
+
+	column quarter
+		lineageTag: 1d8f59ce-2123-42e0-8f7d-c4f7821ae51f
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [quarter]
+
+		annotation SummarizationSetBy = Automatic
+
+	column month
+		formatString: 0
+		lineageTag: bca85f33-03d5-4ed6-8878-4778bf8ca9b5
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [month]
+
+		annotation SummarizationSetBy = User
+
+	column year_month
+		lineageTag: cf0393f5-9808-4674-a875-6aba9a4e0b06
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [year_month]
+
+		annotation SummarizationSetBy = Automatic
+
+	partition dim_date = calculated
+		mode: import
+		source =
+				
+				ADDCOLUMNS (
+				    CALENDAR (
+				        DATE ( YEAR ( MIN ( fact_sales[sale_date] ) ), 1, 1 ),
+				        DATE ( YEAR ( MAX ( fact_sales[sale_date] ) ), 12, 31 )
+				    ),
+				    "year", YEAR ( [Date] ),
+				    "quarter", "Q" & QUARTER ( [Date] ),
+				    "month", MONTH ( [Date] ),
+				    "year_month", FORMAT ( [Date], "YYYY-MM" )
+				)
+
+	annotation PBI_Id = 325b32efa9764c81b986d310576a9866
+

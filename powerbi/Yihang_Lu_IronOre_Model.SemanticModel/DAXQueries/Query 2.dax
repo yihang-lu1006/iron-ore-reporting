@@ -1,0 +1,9 @@
+EVALUATE ROW ( "全部", [Total Amount] )
+
+EVALUATE SUMMARIZECOLUMNS ( dim_date[year], "amount", [Total Amount] )
+
+EVALUATE SUMMARIZECOLUMNS ( dim_customer[customer_type], "amount", [Total Amount] )
+
+EVALUATE SUMMARIZECOLUMNS ( dim_customer[region], "amount", [Total Amount] )
+
+EVALUATE SUMMARIZECOLUMNS ( dim_date[year], dim_customer[customer_type], "amount", [Total Amount] )

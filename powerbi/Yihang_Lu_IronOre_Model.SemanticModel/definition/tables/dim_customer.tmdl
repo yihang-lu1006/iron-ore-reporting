@@ -1,0 +1,68 @@
+table dim_customer
+	lineageTag: c710a449-9267-4244-85a5-961325ce8325
+
+	column customer_id
+		dataType: int64
+		formatString: 0
+		lineageTag: 01ea3286-8f22-4f49-8783-09c6db6e1105
+		summarizeBy: none
+		sourceColumn: customer_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column customer_name
+		dataType: string
+		lineageTag: fe7b75ab-4dfa-4f80-96b7-22990e6d6390
+		summarizeBy: none
+		sourceColumn: customer_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column customer_type
+		dataType: string
+		lineageTag: ff7e0b31-f2ca-4a61-b0ef-03da19d71caa
+		summarizeBy: none
+		sourceColumn: customer_type
+
+		annotation SummarizationSetBy = Automatic
+
+	column region
+		dataType: string
+		lineageTag: 582b4014-83f8-4ce2-9f34-f0a0ba073fc4
+		summarizeBy: none
+		sourceColumn: region
+
+		annotation SummarizationSetBy = Automatic
+
+	column province
+		dataType: string
+		lineageTag: 1be6a782-d9ac-4a58-b9be-1871b61e2455
+		summarizeBy: none
+		sourceColumn: province
+
+		annotation SummarizationSetBy = Automatic
+
+	column credit_days
+		dataType: int64
+		formatString: 0
+		lineageTag: c0d2da48-efff-4360-b474-56721d5bb787
+		summarizeBy: none
+		sourceColumn: credit_days
+
+		annotation SummarizationSetBy = Automatic
+
+	partition dim_customer = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "02_dim_customer.csv"),[Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.None]),
+				    #"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
+				    #"Changed Type" = Table.TransformColumnTypes(#"Promoted Headers",{{"customer_id", Int64.Type}, {"customer_name", type text}, {"customer_type", type text}, {"region", type text}, {"province", type text}, {"credit_days", Int64.Type}}),
+				    #"Appended Query" = Table.Combine({#"Changed Type", unknown_customer})
+				in
+				    #"Appended Query"
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

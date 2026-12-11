@@ -1,0 +1,58 @@
+table dim_port
+	lineageTag: 99089c25-8a4b-4daf-b2d6-3459ab3024e2
+
+	column port_id
+		dataType: int64
+		formatString: 0
+		lineageTag: fbb1e70d-d88b-493c-bbad-e92142a84df3
+		summarizeBy: none
+		sourceColumn: port_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column port_name
+		dataType: string
+		lineageTag: 1a5df082-7fe0-45e8-94b3-a6897925db9f
+		summarizeBy: none
+		sourceColumn: port_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column port_name_en
+		dataType: string
+		lineageTag: 6672582d-8aba-4c46-b02d-275ab44fedbc
+		summarizeBy: none
+		sourceColumn: port_name_en
+
+		annotation SummarizationSetBy = Automatic
+
+	column province
+		dataType: string
+		lineageTag: a8c3fb11-fadc-4894-9d2a-62562439020e
+		summarizeBy: none
+		sourceColumn: province
+
+		annotation SummarizationSetBy = Automatic
+
+	column region
+		dataType: string
+		lineageTag: c51e424a-84d3-46a0-b667-e3581446b395
+		summarizeBy: none
+		sourceColumn: region
+
+		annotation SummarizationSetBy = Automatic
+
+	partition dim_port = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "02_dim_port.csv"),[Delimiter=",", Columns=5, Encoding=65001, QuoteStyle=QuoteStyle.None]),
+				    #"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
+				    #"Changed Type" = Table.TransformColumnTypes(#"Promoted Headers",{{"port_id", Int64.Type}, {"port_name", type text}, {"port_name_en", type text}, {"province", type text}, {"region", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,377 @@
+table fact_sales
+	lineageTag: ea15909c-fe44-45da-a803-5348e6b09092
+
+	measure 'Avg Price (weighted)' = DIVIDE ( [Total Amount], [Total Tonnes] )
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 67cd32f5-3e6d-41f3-ba36-c88e5f50c83b
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Total Amount' = SUM ( fact_sales[amount_rmb] )
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 33e6b2a9-23cc-463f-b824-4ec2d58a51fd
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Total Tonnes' = SUM ( fact_sales[tonnes_wet] )
+		lineageTag: dec8e483-35e4-4f3d-b8ba-915c3ff355e3
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure 'Deal Count' = COUNTROWS ( fact_sales )
+		formatString: 0
+		lineageTag: 96f44125-5712-4732-827f-0a80622cc495
+
+	measure 'Steel Amount' = CALCULATE ( [Total Amount], dim_customer[customer_type] = "钢厂" )
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: ad8e1c93-4c32-4b33-9bd8-07e012ed9e41
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Trader Amount' = CALCULATE([Total Amount], dim_customer[customer_type] = "贸易商")
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 9a6bb072-d8bc-4ce7-bb73-a161ac9425b0
+
+		changedProperty = IsHidden
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Amount % of Total' = DIVIDE([Total Amount],[Amount All Customers])
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: f46c0dc4-e51c-46ff-91e8-087bf3bb6252
+
+	measure 'Amount All Customers' = CALCULATE ( [Total Amount], ALL ( dim_customer) )
+		formatString: #,0.00
+		lineageTag: a77fcd8e-4369-4ed4-a92a-3fde31627aac
+
+	measure 'Large Deal Amount' = CALCULATE([Total Amount],fact_sales[tonnes_wet]>=30000)
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 9cbada59-3cbc-4b67-930f-d0e21287f6cb
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Amount All Customers Years' = CALCULATE ( [Total Amount], ALL ( dim_customer) ,ALL(dim_date))
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 61daf9ba-e697-4622-ae39-7c10eda3c3aa
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Amount % of Grand Total' = DIVIDE([Total Amount],[Amount All Customers Years])
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: bf4e827c-7a29-45dc-9184-3ff6e075ea5a
+
+	measure 'Amount All Customers Selection' = CALCULATE ( [Total Amount], ALLSELECTED())
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: a38a1a42-799d-4778-afd8-7721bb092962
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Amount % of Selection' = DIVIDE([Total Amount],[Amount All Customers Selection])
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: 6ac1e106-8897-4dbf-b250-dd37e4d70232
+
+	measure 'High Dry Price Amount' = CALCULATE ([Total Amount], FILTER ( fact_sales, DIVIDE(fact_sales[amount_rmb],fact_sales[tonnes_wet]*(1-DIVIDE(fact_sales[moisture_pct],100)))>= 1000 ) )
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 91f4f07a-29eb-406c-b5d9-b00b32f3383d
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Amount % of Region' = DIVIDE([Total Amount],CALCULATE([Total Amount],ALLEXCEPT(dim_customer,dim_customer[region] )))
+		formatString: #,0.00%;-#,0.00%;#,0.00%
+		lineageTag: 37661fc7-3e31-4551-9cce-45584db61de4
+
+	measure 'Amount x Credit Days' = SUMX(fact_sales, RELATED(dim_customer[credit_days])*fact_sales[amount_rmb])
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 78c2595a-997c-4344-8080-487d5950569e
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Avg Credit Days (weighted)' = DIVIDE([Amount x Credit Days],[Total Amount])
+		lineageTag: 13d50bbf-ed9a-45f0-8d1a-c3b3a7179d20
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure 'Amount with Terms' = ```
+			CALCULATE([Total Amount],NOT ISBLANK ( dim_customer[credit_days] )) 
+			```
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 03935f32-9606-412a-87e3-f944312dc2ea
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Avg Credit Days (terms only)' = DIVIDE([Amount x Credit Days],[Amount with Terms])
+		lineageTag: 7c88e5d1-d149-490f-8a5a-caf7c17b92e0
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure 'Customer Count (identified)' = CALCULATE(DISTINCTCOUNT ( fact_sales[customer_key] ), fact_sales[customer_key] <> -1)
+		formatString: 0
+		lineageTag: 32d2f31a-c509-40a2-ae81-5e4e86464925
+
+	measure 'Amount per Customer (identified, strict)' = DIVIDE(CALCULATE([Total Amount],fact_sales[customer_key]<>-1),[Customer Count (identified)])
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 66e45a85-56f4-471e-8152-6ad61d83cca8
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Amount % (hierarchy)' = IF(ISINSCOPE( dim_customer[customer_name] ),[Amount % of Region],[Amount % of Total])
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: b56ed733-d141-4374-aa89-0ee1f39607a4
+
+	measure 'Region Label' = SELECTEDVALUE ( dim_customer[region], "多个区域")
+		lineageTag: d5d55a88-43c7-410b-b88c-c3a51bbdba05
+
+	measure 'Amount % (hierarchy, selection)' = IF(ISINSCOPE( dim_customer[customer_name] ),[Amount % of Region],[Amount % of Selection])
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: 9db639a6-3f53-4306-8643-405f8447b9b1
+
+	measure 'Amount YTD LY' = CALCULATE ( [Amount YTD], SAMEPERIODLASTYEAR ( dim_date[Date] ) )
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 4ab15d67-112c-4424-a239-5102b72570a6
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'YoY % YTD' = IF(NOT ISBLANK([Total Amount]),DIVIDE([Amount YTD]-[Amount YTD LY],[Amount YTD LY]))
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: 22711bc4-7a5e-49ac-9439-4abee7cddcc7
+
+	measure 'Amount YTD' = TOTALYTD ( [Total Amount], dim_date[Date] )
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 663d4b8b-7a6c-409d-92b1-b0ddc57d61d0
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Last Sale Date' = CALCULATE ( MAX ( fact_sales[sale_date] ), ALL ( dim_date ) )
+		formatString: yyyy-mm-dd
+		lineageTag: 6e1dd261-28cc-4be9-96d0-9283a0ae1b36
+
+		annotation PBI_FormatHint = {"isDateTimeCustom":true}
+
+	measure 'Amount LY (comparable)' = ```
+			
+			VAR CutoffLY = EDATE ( [Last Sale Date], -12 )
+			RETURN
+			CALCULATE (
+			    [Total Amount],
+			    SAMEPERIODLASTYEAR ( dim_date[Date] ),
+			    dim_date[Date] <= CutoffLY 
+			)
+			```
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 7583f136-4ac3-4804-a26f-529a2dd66584
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'YoY % (comparable)' = ```
+			
+			VAR Cur = [Total Amount]
+			Var Prev = [Amount LY (comparable)]
+			RETURN 
+			IF ( NOT ISBLANK ( Cur), DIVIDE ( Cur-Prev, Prev ) )
+			```
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: 85ee626f-b1fd-4698-ac51-fbebca8b9069
+
+	measure 'Amount PM' = CALCULATE([Total Amount],DATEADD(dim_date[Date],-1,MONTH))
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 8e399d0a-a29f-477e-8e36-b775e366772f
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'MoM %' =
+			
+			VAR Cur  = [Total Amount]
+			VAR Prev = [Amount PM]
+			RETURN
+			    IF ( ISINSCOPE ( dim_date[month] ) && NOT ISBLANK ( Cur ),
+			         DIVIDE ( Cur - Prev, Prev ) )
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: 08347c9a-7062-4e92-b1b0-d962cf23e3b2
+
+	measure 'Amount R3M' = IF(ISINSCOPE(dim_date[month]),CALCULATE ( [Total Amount], DATESINPERIOD ( dim_date[Date], MAX ( dim_date[Date] ), -3, MONTH ) ))
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: dc88ece6-4588-4426-a33d-fcb7eb717f36
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Avg Monthly R3M' =
+			
+			VAR Win = DATESINPERIOD ( dim_date[Date], MAX ( dim_date[Date] ), -3, MONTH )
+			RETURN
+			    IF ( ISINSCOPE ( dim_date[month] ) && NOT ISBLANK ( [Total Amount] ),
+			         CALCULATE ( AVERAGEX ( VALUES ( dim_date[year_month] ), [Total Amount] ), Win ) )
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: bc58c79d-7035-4def-b066-b62e7c05d2c3
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	measure 'Total Stock' = SUM ( fact_port_inventory[stock_tonnes] )
+		lineageTag: 6d04eb25-5d9a-4dc3-bfcf-e71050bdc87c
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure 'Closing Stock' = CALCULATE([Total Stock],LASTNONBLANK(dim_date[Date],[Total Stock]))
+		lineageTag: d45a8e4e-c15d-4b86-8a23-958def6017e0
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure 'Average Stock' = CALCULATE(AVERAGEX ( VALUES ( dim_date[Date] ) , [Total Stock] ))
+		lineageTag: 3d5c7bb7-1e58-4fea-a44e-3152eae1bfa8
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column sale_id
+		dataType: string
+		lineageTag: bb8696b9-2082-455b-8f1d-7c9640f9a19a
+		summarizeBy: none
+		sourceColumn: sale_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column sale_date
+		dataType: dateTime
+		isHidden
+		formatString: Long Date
+		lineageTag: 8727a954-dc69-49b2-bd1a-a7e15d454ebc
+		summarizeBy: none
+		sourceColumn: sale_date
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column customer_id
+		dataType: int64
+		formatString: 0
+		lineageTag: bcaa9f29-8644-4079-a34a-794b8a35ad9d
+		summarizeBy: none
+		sourceColumn: customer_id
+
+		annotation SummarizationSetBy = User
+
+	column product_id
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: af673243-1920-4d2a-9968-06b142a97cdf
+		summarizeBy: none
+		sourceColumn: product_id
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column port_id
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 55949815-b7b6-47fb-b6d9-fabf8c8ee1ae
+		summarizeBy: none
+		sourceColumn: port_id
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column tonnes_wet
+		dataType: double
+		lineageTag: 104c2f65-cd0d-4dcf-a6f0-f6937775f4f4
+		summarizeBy: sum
+		sourceColumn: tonnes_wet
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column moisture_pct
+		dataType: double
+		lineageTag: 06e9040d-3dd1-4415-b66a-131f321dca41
+		summarizeBy: none
+		sourceColumn: moisture_pct
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column price_rmb_per_wmt
+		dataType: double
+		lineageTag: d06eda62-b645-4f16-934a-a85b8e26dfac
+		summarizeBy: none
+		sourceColumn: price_rmb_per_wmt
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column amount_rmb
+		dataType: decimal
+		formatString: \$#,0.###############;-\$#,0.###############;\$#,0.###############
+		lineageTag: 0bd5c4bb-af6d-4077-9751-061e99dd1e32
+		summarizeBy: sum
+		sourceColumn: amount_rmb
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"currencyCulture":"en-AU"}
+
+	column index_usd_per_dmt
+		dataType: double
+		lineageTag: ec2617bd-ca00-4a13-9f0d-3ac9af15088b
+		summarizeBy: none
+		sourceColumn: index_usd_per_dmt
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column usd_cny_rate
+		dataType: double
+		lineageTag: f397db87-75ce-4bc6-a940-0a73fed88546
+		summarizeBy: none
+		sourceColumn: usd_cny_rate
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column salesperson
+		dataType: string
+		lineageTag: dcfb3e85-d9fc-4926-ac84-13419af325b2
+		summarizeBy: none
+		sourceColumn: salesperson
+
+		annotation SummarizationSetBy = Automatic
+
+	column customer_key
+		dataType: double
+		isHidden
+		lineageTag: 252dee84-64d0-4886-87c0-1ff5b60e154e
+		summarizeBy: none
+		sourceColumn: customer_key
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition fact_sales = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "02_fact_sales.csv"),[Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.None]),
+				    #"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
+				    Types_checked = Table.TransformColumnTypes(#"Promoted Headers",{{"sale_id", type text}, {"sale_date", type date}, {"customer_id", Int64.Type}, {"product_id", Int64.Type}, {"port_id", Int64.Type}, {"tonnes_wet", type number}, {"moisture_pct", type number}, {"price_rmb_per_wmt", type number}, {"amount_rmb", Currency.Type}, {"index_usd_per_dmt", type number}, {"usd_cny_rate", type number}, {"salesperson", type text}}),
+				    #"Merged Queries" = Table.NestedJoin(Types_checked, {"customer_id"}, dim_customer, {"customer_id"}, "dim_customer", JoinKind.LeftOuter),
+				    #"Expanded dim_customer" = Table.ExpandTableColumn(#"Merged Queries", "dim_customer", {"customer_id"}, {"dim_customer.customer_id"}),
+				    #"Renamed Columns" = Table.RenameColumns(#"Expanded dim_customer",{{"dim_customer.customer_id", "customer_key"}}),
+				    #"Replaced Value" = Table.ReplaceValue(#"Renamed Columns",null,-1,Replacer.ReplaceValue,{"customer_key"})
+				in
+				    #"Replaced Value"
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

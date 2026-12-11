@@ -1,0 +1,37 @@
+model Model
+	culture: en-AU
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-AU
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+queryGroup 'Transform File from monthly_reports'
+
+	annotation PBI_QueryGroupOrder = 0
+
+queryGroup 'Transform File from monthly_reports\Helper Queries'
+
+	annotation PBI_QueryGroupOrder = 0
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_QueryOrder = ["fact_sales","dim_customer","dim_product","dim_port","unknown_customer","DataFolder","fact_index_price","fact_port_inventory","practice_m","practice","monthly_reports","Parameter1","Transform Sample File","Sample File","Transform File"]
+
+annotation PBI_ProTooling = ["DaxQueryView_Desktop","TMDLView_Desktop","DevMode"]
+
+annotation __TEdtr = 1
+
+ref table fact_sales
+ref table dim_customer
+ref table dim_product
+ref table dim_port
+ref table dim_date
+ref table fact_index_price
+ref table fact_port_inventory
+
+ref role 华东区
+
+ref cultureInfo en-AU
+

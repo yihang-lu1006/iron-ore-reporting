@@ -1,0 +1,100 @@
+table dim_product
+	lineageTag: 014173cb-0fc2-4265-ab53-dca62e9224a9
+
+	column product_id
+		dataType: int64
+		formatString: 0
+		lineageTag: eef68978-602e-464a-b59b-f2551d0354ca
+		summarizeBy: none
+		sourceColumn: product_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column product_name
+		dataType: string
+		lineageTag: 792c432b-9431-43da-a803-bb8f3d1133d1
+		summarizeBy: none
+		sourceColumn: product_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column product_name_en
+		dataType: string
+		lineageTag: bb6d8350-f899-4f58-86f5-4d04510f4321
+		summarizeBy: none
+		sourceColumn: product_name_en
+
+		annotation SummarizationSetBy = Automatic
+
+	column product_type
+		dataType: string
+		lineageTag: 73adc0bb-8eaa-4196-8876-e518860e206d
+		summarizeBy: none
+		sourceColumn: product_type
+
+		annotation SummarizationSetBy = Automatic
+
+	column fe_content
+		dataType: double
+		lineageTag: d9723668-a647-4ede-9316-666339e84c0a
+		summarizeBy: sum
+		sourceColumn: fe_content
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column sio2
+		dataType: double
+		lineageTag: 2abc6df4-a059-49d8-93e9-a03bd4e44860
+		summarizeBy: sum
+		sourceColumn: sio2
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column al2o3
+		dataType: double
+		lineageTag: 03181d19-358a-4c33-8878-164a38fa9a8f
+		summarizeBy: sum
+		sourceColumn: al2o3
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column p_content
+		dataType: double
+		lineageTag: 13c2c1f6-b5c6-400c-98fb-f04556f3b020
+		summarizeBy: sum
+		sourceColumn: p_content
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column s_content
+		dataType: double
+		lineageTag: 6ea1bd7d-69ea-4d9a-a47b-41805afd58db
+		summarizeBy: sum
+		sourceColumn: s_content
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition dim_product = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "02_dim_product.csv"),[Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.None]),
+				    #"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
+				    #"Changed Type" = Table.TransformColumnTypes(#"Promoted Headers",{{"product_id", Int64.Type}, {"product_name", type text}, {"product_name_en", type text}, {"product_type", type text}, {"fe_content", type number}, {"sio2", type number}, {"al2o3", type number}, {"p_content", type number}, {"s_content", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

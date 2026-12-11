@@ -1,0 +1,6 @@
+EVALUATE
+ROW (
+    "trader",  [Trader Amount],
+    "y2026",   [Amount 2026],
+    "large",   [Large Deal Amount]
+)

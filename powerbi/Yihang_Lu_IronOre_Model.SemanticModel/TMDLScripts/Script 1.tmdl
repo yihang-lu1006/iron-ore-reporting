@@ -1,0 +1,58 @@
+createOrReplace
+
+	table fact_index_price
+		lineageTag: dc418926-c227-4d8a-a458-c404f83d9276
+
+		column price_date
+			dataType: dateTime
+			formatString: Long Date
+			lineageTag: 748bd5a8-ef56-4c3f-8b31-a7243b7e0722
+			summarizeBy: none
+			sourceColumn: price_date
+
+			annotation SummarizationSetBy = Automatic
+
+			annotation UnderlyingDateTimeDataType = Date
+
+		column index_name
+			dataType: string
+			lineageTag: 9edc5083-114b-4061-a1a8-219a3b316fa5
+			summarizeBy: none
+			sourceColumn: index_name
+
+			annotation SummarizationSetBy = Automatic
+
+		column usd_per_dmt
+			dataType: double
+			lineageTag: c397d9f6-3156-4a1e-97f0-6b887a5b4dfe
+			summarizeBy: none
+			sourceColumn: usd_per_dmt
+
+			annotation SummarizationSetBy = User
+
+			annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+		column usd_cny_rate
+			dataType: double
+			lineageTag: a4849822-b94a-4ae2-9439-93439c0c9702
+			summarizeBy: none
+			sourceColumn: usd_cny_rate
+
+			annotation SummarizationSetBy = User
+
+			annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+		partition fact_index_price = m
+			mode: import
+			source =
+					let
+					    Source = Csv.Document(File.Contents(DataFolder & "03_fact_index_price.csv"),[Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.None]),
+					    #"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
+					    Types_checked = Table.TransformColumnTypes(#"Promoted Headers",{{"price_date", type date}, {"index_name", type text}, {"usd_per_dmt", type number}, {"usd_cny_rate", type number}})
+					in
+					    Types_checked
+
+		annotation PBI_ResultType = Table
+
+		annotation PBI_NavigationStepName = Navigation
+

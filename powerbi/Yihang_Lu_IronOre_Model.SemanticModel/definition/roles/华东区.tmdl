@@ -1,0 +1,7 @@
+role 华东区
+	modelPermission: read
+
+	tablePermission dim_customer = [region] = "华东"
+
+	annotation PBI_Id = b22ac667407843378c0fb3835b21ac21
+

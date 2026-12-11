@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "Yihang_Lu_IronOre_Model"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "09dcedb2-349d-461d-a134-51b9a1cc269b"
+  }
+}

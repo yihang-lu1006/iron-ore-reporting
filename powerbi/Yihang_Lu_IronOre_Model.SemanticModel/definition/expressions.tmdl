@@ -1,0 +1,124 @@
+expression unknown_customer =
+		let
+		    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45W0jVU0lF6NmfV8/lLn65b9KxjO5yLlaEUGwsA", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Column1 = _t, Column2 = _t, Column3 = _t, Column4 = _t, Column5 = _t, Column6 = _t]),
+		    #"Renamed Columns" = Table.RenameColumns(Source,{{"Column1", "customer_id"}, {"Column2", "customer_name"}, {"Column3", "customer_type"}, {"Column4", "region"}, {"Column5", "province"}, {"Column6", "credit_days"}}),
+		    #"Changed Type" = Table.TransformColumnTypes(#"Renamed Columns",{{"customer_id", Int64.Type}, {"credit_days", Int64.Type}})
+		in
+		    #"Changed Type"
+	lineageTag: fd7bada6-79ae-4de5-abbc-e27f4ea11203
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+
+expression DataFolder = "C:\Users\ericl\iron-ore-reporting\data\" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: e1825820-3780-40cc-aca3-2061ad19aa9f
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Text
+
+expression practice_m =
+		let
+		    Source = fact_sales,
+		    #"Split Column by Positions" = Table.SplitColumn(Source, "sale_id", Splitter.SplitTextByPositions({0, 2, 6}), {"sale_id.1", "sale_id.2", "sale_id.3"}),
+		    #"Renamed Columns" = Table.RenameColumns(#"Split Column by Positions",{{"sale_id.1", "id_prefix"}, {"sale_id.2", "id_year"}}),
+		    #"Changed Type" = Table.TransformColumnTypes(#"Renamed Columns",{{"id_year", Int64.Type}}),
+		    #"Inserted Year" = Table.AddColumn(#"Changed Type", "Year", each Date.Year([sale_date]), Int64.Type),
+		    #"Renamed Columns1" = Table.RenameColumns(#"Inserted Year",{{"Year", "sale_year"}}),
+		    #"Added Conditional Column" = Table.AddColumn(#"Renamed Columns1", "id_check", each if [id_year] = [sale_year] then "OK" else "不一致"),
+		    #"Changed Type1" = Table.TransformColumnTypes(#"Added Conditional Column",{{"id_check", type text}}),
+		    #"Added Conditional Column1" = Table.AddColumn(#"Changed Type1", "deal_size", each if [tonnes_wet] >= 30000 then "大单" else if [tonnes_wet] >= 15000 then "中单" else "小单"),
+		    #"Changed Type2" = Table.TransformColumnTypes(#"Added Conditional Column1",{{"deal_size", type text}})
+		in
+		    #"Changed Type2"
+	lineageTag: 4a9a00ea-f094-46ad-b333-e18c14c29feb
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+
+expression practice =
+		let
+		    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45Wetrb92THHCUdpZdzJz3dNPvZjvVAtqGBgVKsTrQSkPls+tLnrcshwkYI4Rf75z3ZNRGq2hQiDDTqae90kFEzNj2d3weVNEIYtXP2s43zIcKWQNFYAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [region = _t, port_name = _t, stock_kt = _t]),
+		    #"Replaced Value" = Table.ReplaceValue(Source,"",null,Replacer.ReplaceValue,{"region"}),
+		    #"Filled Down" = Table.FillDown(#"Replaced Value",{"region"})
+		in
+		    #"Filled Down"
+	lineageTag: 0946959d-5d79-448b-b695-aed57f96122f
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+
+expression Parameter1 = #"Sample File" meta [IsParameterQuery=true, BinaryIdentifier=#"Sample File", Type="Binary", IsParameterQueryRequired=true]
+	lineageTag: 285e1000-e655-4442-9702-0d441eee1d21
+	queryGroup: 'Transform File from monthly_reports\Helper Queries'
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Binary
+
+expression monthly_reports =
+		let
+		    Source = Folder.Files("C:\Users\ericl\bhp-prep\data\monthly_reports"),
+		    #"Filtered Hidden Files1" = Table.SelectRows(Source, each [Attributes]?[Hidden]? <> true),
+		    #"Filtered Rows" = Table.SelectRows(#"Filtered Hidden Files1", each [Extension] = ".xlsx"),
+		    #"Invoke Custom Function1" = Table.AddColumn(#"Filtered Rows", "Transform File", each #"Transform File"([Content])),
+		    #"Renamed Columns1" = Table.RenameColumns(#"Invoke Custom Function1", {"Name", "Source.Name"}),
+		    #"Removed Other Columns1" = Table.SelectColumns(#"Renamed Columns1", {"Source.Name", "Transform File"}),
+		    #"Expanded Table Column1" = Table.ExpandTableColumn(#"Removed Other Columns1", "Transform File", Table.ColumnNames(#"Transform File"(#"Sample File"))),
+		    #"Changed Type" = Table.TransformColumnTypes(#"Expanded Table Column1",{{"sale_date", type date}, {"product_id", Int64.Type}, {"port_id", Int64.Type}, {"sale_id", type text}, {"Source.Name", type text}, {"amount_rmb", type number}, {"index_usd_per_dmt", type number}, {"price_rmb_per_wmt", type number}, {"moisture_pct", type number}, {"tonnes_wet", type number}, {"customer_id", Int64.Type}, {"salesperson", type text}, {"usd_cny_rate", type number}})
+		in
+		    #"Changed Type"
+	lineageTag: 2ab96ee9-e7ab-4f24-8ca2-10e4ed221336
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+
+expression 'Transform Sample File' =
+		let
+		    Source = Excel.Workbook(Parameter1, null, true),
+		    成交_Sheet = Source{[Item="成交",Kind="Sheet"]}[Data],
+		    #"Promoted Headers" = Table.PromoteHeaders(成交_Sheet, [PromoteAllScalars=true])
+		in
+		    #"Promoted Headers"
+	lineageTag: dd779cd8-3cdf-4abc-8fe4-9cbe78782328
+	queryGroup: 'Transform File from monthly_reports'
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+
+expression 'Sample File' =
+		let
+		    Source = Folder.Files("C:\Users\ericl\bhp-prep\data\monthly_reports"),
+		    Navigation1 = Source{0}[Content]
+		in
+		    Navigation1
+	lineageTag: 45521369-714f-4beb-b6c8-28acc5864ede
+	queryGroup: 'Transform File from monthly_reports\Helper Queries'
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Binary
+
+expression 'Transform File' =
+		let
+		    Source = (Parameter1 as binary) => let
+		    Source = Excel.Workbook(Parameter1, null, true),
+		    成交_Sheet = Source{[Item="成交",Kind="Sheet"]}[Data],
+		    #"Promoted Headers" = Table.PromoteHeaders(成交_Sheet, [PromoteAllScalars=true])
+		in
+		    #"Promoted Headers"
+		in
+		    Source
+	mAttributes: [ FunctionQueryBinding = "{""exemplarFormulaName"":""Transform Sample File""}" ]
+	lineageTag: 393f2d5a-c28c-483f-906a-7a04e015a743
+	queryGroup: 'Transform File from monthly_reports\Helper Queries'
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Function
+

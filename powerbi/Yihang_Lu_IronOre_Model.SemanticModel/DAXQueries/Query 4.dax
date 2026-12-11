@@ -1,0 +1,7 @@
+EVALUATE
+SUMMARIZECOLUMNS (
+    dim_date[year],
+    dim_customer[customer_type],
+    "amount", [Total Amount],
+    "pct", [Amount % of Total]
+)

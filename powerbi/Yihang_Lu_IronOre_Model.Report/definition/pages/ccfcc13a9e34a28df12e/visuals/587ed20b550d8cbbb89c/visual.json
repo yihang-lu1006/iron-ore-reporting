@@ -1,0 +1,140 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
+  "name": "587ed20b550d8cbbb89c",
+  "position": {
+    "x": 912.52472670484121,
+    "y": 822.57157730348774,
+    "z": 2002,
+    "height": 257.86569495054658,
+    "width": 1007.4752732951588,
+    "tabOrder": 2002
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_sales"
+                    }
+                  },
+                  "Property": "salesperson"
+                }
+              },
+              "queryRef": "fact_sales.salesperson",
+              "nativeQueryRef": "salesperson"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_sales"
+                    }
+                  },
+                  "Property": "Total Amount"
+                }
+              },
+              "queryRef": "fact_sales.Total Amount",
+              "nativeQueryRef": "Total Amount"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_sales"
+                    }
+                  },
+                  "Property": "Customer Count (identified)"
+                }
+              },
+              "queryRef": "fact_sales.Customer Count (identified)",
+              "nativeQueryRef": "Customer Count (identified)"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_sales"
+                    }
+                  },
+                  "Property": "Amount per Customer (identified, strict)"
+                }
+              },
+              "queryRef": "fact_sales.Amount per Customer (identified, strict)",
+              "nativeQueryRef": "Amount per Customer (identified, strict)"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "f626ee039822e0bb3494",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "fact_sales"
+              }
+            },
+            "Property": "salesperson"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "805c3ecc200650be53be",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "fact_sales"
+              }
+            },
+            "Property": "Total Amount"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "053a2fdc9624013c75b4",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "fact_sales"
+              }
+            },
+            "Property": "Customer Count (identified)"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "23b1e2adc8d3dc031698",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "fact_sales"
+              }
+            },
+            "Property": "Amount per Customer (identified, strict)"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
+  }
+}

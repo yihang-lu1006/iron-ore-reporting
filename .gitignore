@@ -26,3 +26,10 @@ __pycache__/
 
 # 旧版本，已被 (version 1) 取代
 excel/sales_clean_2026.xlsx
+
+# ── Power BI 项目（.pbip）─────────────────────────────
+# 本机状态 / 数据缓存，不进仓库；
+# 模型定义（definition/*.tmdl）要进，那才是能 diff 的部分
+**/.pbi/cache.abf
+**/.pbi/localSettings.json
+**/.pbi/editorSettings.json

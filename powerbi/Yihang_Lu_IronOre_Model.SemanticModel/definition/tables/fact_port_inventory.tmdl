@@ -1,0 +1,56 @@
+table fact_port_inventory
+	lineageTag: 4ea1d0aa-a9ea-4cbf-b237-2817acf60a49
+
+	column snapshot_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 9f454f29-33c2-4db4-bb10-d81d2462f21b
+		summarizeBy: none
+		sourceColumn: snapshot_date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column port_id
+		dataType: int64
+		formatString: 0
+		lineageTag: f8325931-0302-40d1-bc67-a12031d2882a
+		summarizeBy: none
+		sourceColumn: port_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column product_id
+		dataType: int64
+		formatString: 0
+		lineageTag: ceef932d-0051-49cb-926b-5b7a86d7c03e
+		summarizeBy: none
+		sourceColumn: product_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column stock_tonnes
+		dataType: double
+		lineageTag: 9cad21f8-5ada-4353-aa98-f59098ea5f8f
+		summarizeBy: none
+		sourceColumn: stock_tonnes
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition fact_port_inventory = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "03_fact_port_inventory.csv"),[Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.None]),
+				    #"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
+				    Types_checked = Table.TransformColumnTypes(#"Promoted Headers",{{"snapshot_date", type date}, {"port_id", Int64.Type}, {"product_id", Int64.Type}, {"stock_tonnes", type number}})
+				in
+				    Types_checked
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+
